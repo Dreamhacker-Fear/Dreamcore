@@ -3830,7 +3830,7 @@ end)()
             local cloudFrom = cloud:GetPivot()
 
             -- 2. look around
-            hrp.CFrame = CFrame.new(target - Vector3.new(0, 1, 0)) * face    -- 1 stud lower, no floating
+            hrp.CFrame = CFrame.new(target - Vector3.new(0, 0.7, 0)) * face    -- 0.3 studs higher during look-around
             track = emote(hum, LOOK_EMOTE)
             if track then track.Looped = true end
             local camFrom = cam.CFrame
@@ -3850,9 +3850,21 @@ end)()
                 color.Saturation, color.Contrast = -0.9 * p, 0.25 * p
                 blur.Size = 6 * pulse * p
             end)
-            if track then track:Stop(0.3) end
+            if track then track:Stop(0.3) track = nil end
 
-            -- 3. faint (1 second)
+            -- 3. smoothly move into first person before fainting
+            local headPart = char:FindFirstChild("Head")
+            local firstPersonPos = (headPart and headPart.Position or hrp.Position + Vector3.new(0, 1.5, 0)) + look * 0.15
+            local firstPerson = CFrame.lookAt(firstPersonPos, firstPersonPos + look)
+            hideBody(1)
+            camFrom = cam.CFrame
+            animate_(0.7, function(p)
+                cam.CFrame = camFrom:Lerp(firstPerson, ease(p))
+                cam.FieldOfView = oldFov - 8
+                blur.Size = 6 * (1 - p)
+            end)
+
+            -- 4. faint in first person
             track = emote(hum, SLEEP_EMOTE)
             camFrom = cam.CFrame
             animate_(2.5, function(p)
@@ -3891,14 +3903,12 @@ end)()
                 pcall(dreamText, screen)
                 typed = true
             end)
-            lids(0.5, 0.5) wait(0.6)
-            lids(0, 0.8) wait(1)
-            lids(0.5, 0.45) wait(0.8)
-            lids(0.08, 0.9) wait(0.8)
-            lids(0.5, 0.6) wait(1)
-            lids(0.25, 1.1) wait(0.6)
-            lids(0.5, 0.4) wait(1.2)
-            lids(0.3, 0.6) wait(0.3)
+            for _ = 1, 3 do
+                lids(0.5, 0.28)
+                wait(0.18)
+                lids(0, 0.42)
+                wait(0.35)
+            end
 
             -- 6. once the text is done: sound, white out
             while not typed do task.wait() check() end
@@ -3942,6 +3952,11 @@ end)()
                 if hit then stand2 = Vector3.new(stand2.X, hit.Position.Y + hum.HipHeight + hrp.Size.Y / 2, stand2.Z) end
             end
             pcall(function() lp:RequestStreamAroundAsync(stand2, 5) end)
+            if track then
+                track.Looped = false
+                track:Stop(0.1)
+                track = nil
+            end
             hrp.CFrame = CFrame.lookAt(stand2, stand2 + facing)
             local from_ = CFrame.lookAt(stand2 - facing * 9 + Vector3.new(0, 3.5, 0), stand2 + facing * 6)
             local to = CFrame.lookAt(stand2 - facing * 5 + Vector3.new(0, 2, 0), stand2 + facing * 8)
