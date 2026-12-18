@@ -26,13 +26,12 @@ local BACKROOMS_SOUNDS = {
 }
 local backroomsSnds = {}
 local PD = {
-    monster = true, backrooms = true,
+    monster = true, backrooms = true, cutscene = true,
     dimSoundId = "rbxassetid://86247184974274", dimVolume = 0.05,
     muted = {}, muteOn = false, dreamObjs = {}, gfx = {}, redraws = {}, seenTerrain = {},
 }
 PD.sky = {
-    enabled = true,          -- master switch for flood auto-escape
-    skyLevel1 = false,       -- false: every level, including 1, sits under the map (3000 studs per level)
+    enabled = false,         -- flood auto-escape removed; enter/exit the dimension with the portal only
     autoReturn = true,       -- drop back to the real map once the flood is over
     returnAfter = 8,         -- seconds the flood must be gone before returning
     keepLoaded = true,       -- stop the 180s idle auto-unload so the sky copy stays ready
@@ -43,15 +42,11 @@ PD.sky = {
 }
 local SPARK_TEX = "rbxasset://textures/particles/sparkles_main.dds"
 local GREEN = Color3.fromRGB(120, 230, 130)
-pcall(function()
-    _G.__PocketFall = _G.__PocketFall or workspace.FallenPartsDestroyHeight
-    workspace.FallenPartsDestroyHeight = -50000
-end)
-_G.__PocketSide = workspace.FallenPartsDestroyHeight <= -49000 and -1 or 1
+-- ground planes are fresh Parts, so give them real grip (cloned map parts keep the original map's physics)
+local GROUND_PHYS = PhysicalProperties.new(0.7, 2, 0, 100, 1)
 local function levelOff(k)
     if k <= 0 then return Vector3.zero end
-    local side = (k == 1 and PD.sky.skyLevel1) and 1 or _G.__PocketSide
-    return Vector3.new(0, side * 3000 * ((k - 1) % 10 + 1), math.floor((k - 1) / 10) * 4000)
+    return Vector3.new(0, 3000 * ((k - 1) % 10 + 1), math.floor((k - 1) / 10) * 4000)
 end
 local OFFSET = levelOff(1)
 local STYLES = {
@@ -859,8 +854,8 @@ local function cloneOne(src)
             x:Destroy()
         end
     end
-    c.Anchored, c.CanTouch = true, false
-    if c:IsA("Seat") or c:IsA("VehicleSeat") then c.Disabled = true end
+    local seat = c:IsA("Seat") or c:IsA("VehicleSeat")
+    c.Anchored, c.CanTouch = true, seat   -- seats must stay touchable so you can sit on them
     if c:IsA("SpawnLocation") then c.Enabled = false end
     return c
 end
@@ -991,7 +986,8 @@ local function buildViews(P, list)
         pcall(function() col = Workspace.Terrain:GetMaterialColor(P.groundMat) end)
         local function plane(c)
             return new("Part", nil, { Anchored = true, Size = Vector3.new(range * 3, 2, range * 3),
-                CFrame = CFrame.new(P.home.X, P.groundY - 1, P.home.Z), Color = c })
+                CFrame = CFrame.new(P.home.X, P.groundY - 1, P.home.Z), Color = c,
+                Material = Enum.Material.Grass, CustomPhysicalProperties = GROUND_PHYS })
         end
         fresh[#fresh + 1] = { real = plane(col), pocket = plane(st.recolor(col)) }
     end
@@ -1035,7 +1031,8 @@ local function buildRegionViews(P)
         local col = Color3.fromRGB(100, 130, 90)
         pcall(function() col = Workspace.Terrain:GetMaterialColor(P.groundMat) end)
         fresh[#fresh + 1] = { real = new("Part", nil, { Anchored = true, Size = Vector3.new(range * 3, 2, range * 3),
-            CFrame = CFrame.new(P.home.X, P.groundY - 1, P.home.Z), Color = col }) }
+            CFrame = CFrame.new(P.home.X, P.groundY - 1, P.home.Z), Color = col,
+            Material = Enum.Material.Grass, CustomPhysicalProperties = GROUND_PHYS }) }
     end
     clearViews(P)
     P.views = fresh
@@ -1594,7 +1591,8 @@ function PD.buildExit(P)
         pcall(function() col = Workspace.Terrain:GetMaterialColor(P.groundMat) end)
         local function plane(c)
             return new("Part", nil, { Anchored = true, Size = Vector3.new(range * 3, 2, range * 3),
-                CFrame = CFrame.new(P.home.X, P.groundY - 1, P.home.Z), Color = c })
+                CFrame = CFrame.new(P.home.X, P.groundY - 1, P.home.Z), Color = c,
+                Material = Enum.Material.Grass, CustomPhysicalProperties = GROUND_PHYS })
         end
         fresh[#fresh + 1] = { pocket = plane(col) }
         fresh[#fresh + 1] = { real = plane(P.level == 1 and STYLES[styleIndex].recolor(col) or col) }
@@ -2700,11 +2698,14 @@ drawStyle()
 refreshButtons()
 local monsterRow = row(144)
 local backroomsRow = row(172)
+local cutsceneRow = row(200)
 local function drawToggles()
     monsterRow.Text = "monster: " .. (PD.monster and "ON" or "OFF")
     monsterRow.TextColor3 = PD.monster and GREEN or GREY
     backroomsRow.Text = "backrooms: " .. (PD.backrooms and "ON" or "OFF")
     backroomsRow.TextColor3 = PD.backrooms and GREEN or GREY
+    cutsceneRow.Text = "cutscene: " .. (PD.cutscene and "ON" or "OFF")
+    cutsceneRow.TextColor3 = PD.cutscene and GREEN or GREY
 end
 drawToggles()
 monsterRow.Activated:Connect(function()
@@ -2718,6 +2719,11 @@ backroomsRow.Activated:Connect(function()
     drawToggles()
     updateBackroomsSound()
     status(PD.backrooms and "backrooms ON" or "backrooms OFF - exit portals")
+end)
+cutsceneRow.Activated:Connect(function()
+    PD.cutscene = not PD.cutscene
+    drawToggles()
+    status(PD.cutscene and "cutscene ON" or "cutscene OFF - instant return")
 end)
 skeletonEspBtn.Activated:Connect(function()
     skeletonEspEnabled = not skeletonEspEnabled
@@ -2754,9 +2760,9 @@ styleRow.Activated:Connect(function()
 end)
 do
     local min, max, step = 100, 500, 50
-    local lbl = text("TextLabel", body, "", UDim2.new(1, -16, 0, 16), UDim2.fromOffset(8, 204))
+    local lbl = text("TextLabel", body, "", UDim2.new(1, -16, 0, 16), UDim2.fromOffset(8, 232))
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-    local hit = el("Frame", body, { Size = UDim2.new(1, -16, 0, 26), Position = UDim2.fromOffset(8, 220),
+    local hit = el("Frame", body, { Size = UDim2.new(1, -16, 0, 26), Position = UDim2.fromOffset(8, 248),
         BackgroundTransparency = 1, Active = true, ZIndex = 50 })
     local track = el("Frame", hit, { Size = UDim2.new(1, 0, 0, 6), AnchorPoint = Vector2.new(0, 0.5),
         Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = Color3.fromRGB(45, 45, 52), ZIndex = 50 })
@@ -2798,7 +2804,7 @@ do
     end))
     draw()
 end
-hint = text("TextLabel", body, "face a spot, place portal", UDim2.new(1, -16, 0, 16), UDim2.fromOffset(8, 252))
+hint = text("TextLabel", body, "face a spot, place portal", UDim2.new(1, -16, 0, 16), UDim2.fromOffset(8, 280))
 hint.TextXAlignment = Enum.TextXAlignment.Left
 hint.TextColor3 = Color3.fromRGB(130, 130, 138)
 hint.TextTruncate = Enum.TextTruncate.AtEnd
@@ -2806,7 +2812,7 @@ local tabMainBtn = text("TextButton", body, "[main]", UDim2.fromOffset(90, 22), 
 local tabGfxBtn = text("TextButton", body, "[graphics]", UDim2.fromOffset(90, 22), UDim2.fromOffset(102, 2))
 local scroll = el("ScrollingFrame", body, { Size = UDim2.new(1, 0, 1, -26), Position = UDim2.fromOffset(0, 26),
     BackgroundTransparency = 1, ZIndex = 50, ScrollBarThickness = 4, ScrollBarImageColor3 = GREEN,
-    CanvasSize = UDim2.fromOffset(0, 276), AutomaticCanvasSize = Enum.AutomaticSize.None,
+    CanvasSize = UDim2.fromOffset(0, 304), AutomaticCanvasSize = Enum.AutomaticSize.None,
     ScrollingDirection = Enum.ScrollingDirection.Y, ElasticBehavior = Enum.ElasticBehavior.Never })
 PD.scroll = scroll
 local gbody = el("Frame", scroll, { Size = UDim2.new(1, -6, 0, 306), Position = UDim2.fromOffset(0, 0),
@@ -2823,7 +2829,7 @@ function PD.showTab(gfx)
     PD.tabGfx = gfx
     gbody.Visible = gfx
     for _, c in ipairs(PD.mainItems) do c.Visible = not gfx end
-    scroll.CanvasSize = UDim2.fromOffset(0, gfx and 310 or 276)
+    scroll.CanvasSize = UDim2.fromOffset(0, gfx and 310 or 304)
     scroll.CanvasPosition = Vector2.zero
     tabMainBtn.TextColor3 = gfx and GREY or GREEN
     tabGfxBtn.TextColor3 = gfx and GREEN or GREY
@@ -2842,26 +2848,49 @@ do
     info.RichText, info.TextWrapped, info.TextSize, info.Visible = true, true, 12, false
     info.TextXAlignment, info.TextYAlignment = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top
     info.TextTruncate = Enum.TextTruncate.None
-    info.Text = head("PORTALS")
-        .. "• place portal: face a spot with ground\n"
-        .. "• enter / exit: stand in front, facing it\n"
-        .. "• remove nearest / unload all\n"
-        .. "• place one inside for an exit\n"
-        .. "• close after 3 min if you stay 150+ studs away\n"
-        .. "• range: how far you see through doors\n\n"
+    info.Text = head("QUICK START")
+        .. "1. face open ground and tap [ place portal ]. the first one loads a copy of the map, wait for it to finish\n"
+        .. "2. stand in front of the portal (within ~8 studs), facing it, then tap [ enter / exit ]\n"
+        .. "3. inside, place another portal to get a way back out\n"
+        .. "\n"
+        .. head("PORTALS")
+        .. "• place portal: put on the ground 2-8 studs ahead of you. it can't go in mid-air\n"
+        .. "• max 24 portals at once\n"
+        .. "• enter / exit: you must be close and facing the door, otherwise the hint line tells you\n"
+        .. "• remove nearest: deletes the closest portal\n"
+        .. "• unload all: removes every portal and the map copy\n"
+        .. "• auto close: if you stay 150+ studs from every portal for 3 minutes in the real map, the dimension unloads itself\n"
+        .. "• range (100-500): how far you can see through a door. the views rebuild when you let go of the slider\n"
+        .. "\n"
         .. head("DIMENSION")
-        .. "• copy of the map, under the real one\n"
-        .. "• style: change its look (from outside)\n"
-        .. "• monster: on / off\n"
-        .. "• backrooms: on / off\n\n"
+        .. "• level 1 is a copy of the real map 3000 studs above it\n"
+        .. "• a portal placed inside leads one level deeper. every level is its own copy, stacked higher\n"
+        .. "• style: exact / dream / noir / neon. changes the look of the copy. only works from the real map\n"
+        .. "• monster: on / off. it can appear from level 3 down. turning it on again brings it back after ~8 s\n"
+        .. "• backrooms: on / off. from level 3 the backrooms and their ambient sound start. when off, portals you place inside act as exits\n"
+        .. "\n"
+        .. head("FALLING")
+        .. "• if you fall about 40 studs below your last safe spot with nothing under you, you get pulled out of the void\n"
+        .. "• safe spot = the last solid ground you stood on, in the real map or in a level\n"
+        .. "• cutscene: on = the full dream animation (fog, faint, \"it was just a dream\")\n"
+        .. "• cutscene: off = skips the animation and puts you straight back in front of the nearest portal\n"
+        .. "• both ways you end up in the real map and that portal closes\n"
+        .. "• there is a 3 second cooldown after each rescue\n"
+        .. "\n"
         .. head("PLAYERS")
-        .. "• ESP: skeletons while inside\n"
-        .. "• tap a skeleton to see items, tap one to copy\n\n"
-        .. head("GRAPHICS")
-        .. "• time, light, color, fog (inside only)\n"
-        .. "• day / night / reset presets\n\n"
+        .. "• [ESP ON/OFF]: skeleton outlines of other players while you're inside the dimension\n"
+        .. "• tap a skeleton to show that player's items for 3 seconds, then tap an item to copy it\n"
+        .. "\n"
+        .. head("GRAPHICS TAB")
+        .. "• sliders: time, brightness, exposure, ambient, saturation, contrast, fog\n"
+        .. "• [day] and [night] are quick presets, [reset] returns to the style's own look\n"
+        .. "• only applies inside the dimension. in the real map your own lighting is left alone\n"
+        .. "\n"
         .. head("WINDOW")
-        .. "• - minimizes, X closes the script"
+        .. "• drag the title bar to move the panel\n"
+        .. "• - minimizes, + opens it again\n"
+        .. "• X closes the script and puts everything back (lighting, portals, levels). if you're inside, you're moved back to the real map first\n"
+        .. "• the line at the bottom of the main tab shows status messages\n"
     local showTab = PD.showTab
     local function canvas()
         if info.Visible then scroll.CanvasSize = UDim2.fromOffset(0, info.AbsoluteSize.Y + 12) end
@@ -3168,9 +3197,6 @@ do
     local dens, haze, col, decay = 0, 0, nil, nil
     if atm then dens, haze, col, decay = atm.Density, atm.Haze, atm.Color, atm.Decay end
     keep(RunService.Heartbeat:Connect(function()
-        if _G.__PocketSide == -1 and workspace.FallenPartsDestroyHeight > -49000 then
-            pcall(function() workspace.FallenPartsDestroyHeight = -50000 end)
-        end
         if depth ~= 0 or PD.dreamFog then return end
         if Lighting.FogEnd < fogE - 1 then
             Lighting.FogStart, Lighting.FogEnd, Lighting.FogColor = fogS, fogE, fogC
@@ -3213,7 +3239,7 @@ do
     end)
 end
 
--- flood auto-escape (dimension below) + underwater visual strip
+-- flood auto-escape (dimension above) + underwater visual strip
 ;(function()
     local CFG = PD.sky
     local pg = lp:WaitForChild("PlayerGui")
@@ -3296,24 +3322,6 @@ end
         return depth == 0 and swimming()
     end
 
-    local goneUp = false
-    local function goSky()
-        if depth ~= 0 or busy or unloadingAll then return end
-        if #portals == 0 and not building then
-            status("water disaster - placing portal...")
-            placePortal()
-        end
-        local t0 = os.clock()
-        while alive and not ready and os.clock() - t0 < MAXWAIT + 15 do task.wait(0.25) end
-        if not alive or depth ~= 0 then return end
-        if not ready then status("water disaster but the copy isn't ready") return end
-        travel(1)
-        if depth == 1 then
-            goneUp = true
-            status("water disaster - sent you to the dimension below")
-        end
-    end
-
     -- underwater visuals
     local saved = { T.WaterTransparency, T.WaterReflectance, T.WaterWaveSize, T.WaterWaveSpeed }
     local killed = {}
@@ -3359,31 +3367,26 @@ end
         while alive do
             task.wait(0.4)
             sweep()
-            if CFG.enabled then
-                local f = flooding()
-                if depth == 0 then
-                    goneUp, clearSince = false, nil
-                    if f and os.clock() - lastTry > 6 then
-                        lastTry = os.clock()
-                        task.spawn(goSky)
-                    end
-                elseif goneUp and depth == 1 and CFG.autoReturn then
-                    if f then
-                        clearSince = nil
-                    else
-                        clearSince = clearSince or os.clock()
-                        if os.clock() - clearSince >= CFG.returnAfter and not busy then
-                            goneUp, clearSince = false, nil
-                            task.spawn(travel, 0)
-                        end
-                    end
-                elseif depth ~= 1 then
-                    goneUp = false
-                end
-            end
         end
     end)
 end)()
+-- anti fall damage (from Suit Hub): the engine sees zero velocity when it replicates, you keep your real one for rendering
+PD.antiFall = true
+keep(RunService.Heartbeat:Connect(function()
+    if not alive then return end
+    local hrp = myRoot()
+    if not PD.antiFall or not hrp or hrp.Anchored then
+        PD.realVel = nil
+        return
+    end
+    local v = hrp.AssemblyLinearVelocity
+    PD.realVel = v   -- the cutscene's fall trigger reads this, since the live value is zeroed here
+    if v.Y > -35 then return end   -- only mask real falls; touching velocity while walking makes you slide
+    hrp.AssemblyLinearVelocity = Vector3.zero
+    RunService.RenderStepped:Wait()
+    if alive and hrp.Parent and not hrp.Anchored then hrp.AssemblyLinearVelocity = v end
+end))
+
 -- cloud catch cutscene ("it was just a dream")
 ;(function()
     local SCENE = "faint"   -- "faint" or "cloud"
@@ -4013,6 +4016,61 @@ end)()
         return true
     end
 
+    -- cutscene OFF: same outcome as faintScene (wake at the nearest portal, it closes) with no animation
+    local function quickWake(hrp, char, hum)
+        running, abort, busy = true, false, true
+        local cam = Workspace.CurrentCamera
+        local ok, err = pcall(function()
+            local from = depth
+            local near = safe[from] or safe[0]
+            if not near then return end
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            if depth ~= 0 then
+                depth = 0
+                showLevel()
+                applyLook()
+                clearAllGhosts()
+                placeAll()
+                refreshAll()
+                refreshButtons()
+                setTitle()
+                lastSafe = nil
+            end
+            if from ~= 0 then near = safe[0] or near end
+            local door, bestD
+            for _, P in ipairs(level0List()) do
+                local d = (P.home - near).Magnitude
+                if P.part and (not bestD or d < bestD) then door, bestD = P, d end
+            end
+            local stand, facing = near, hrp.CFrame.LookVector * Vector3.new(1, 0, 1)
+            facing = facing.Magnitude > 0.1 and facing.Unit or Vector3.new(0, 0, -1)
+            if door then
+                facing = -door.part.CFrame.LookVector
+                stand = door.part.Position - facing * 8
+                local rp = RaycastParams.new()
+                rp.FilterType = Enum.RaycastFilterType.Exclude
+                rp.FilterDescendantsInstances = { char, portalFolder }
+                rp.RespectCanCollide = true
+                local hit = Workspace:Raycast(stand + Vector3.new(0, 4, 0), Vector3.new(0, -40, 0), rp)
+                if hit then stand = Vector3.new(stand.X, hit.Position.Y + hum.HipHeight + hrp.Size.Y / 2, stand.Z) end
+            end
+            pcall(function() lp:RequestStreamAroundAsync(stand, 5) end)
+            hrp.CFrame = CFrame.lookAt(stand, stand + facing)
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            if cam then cam.CFrame = CFrame.lookAt(stand - facing * 9 + Vector3.new(0, 3.5, 0), stand + facing * 6) end
+            if door and door.part and not building then
+                pcall(startUnload, door)
+                pcall(destroyPortal, door)
+                scanCache = nil
+            end
+        end)
+        lastPocketPos = nil
+        lastToggle, lastRestoreAt = os.clock(), os.clock()
+        cooldown = os.clock() + 3
+        busy, running = false, false
+        if not ok then warn("cutscene skip: " .. tostring(err)) end
+    end
+
     keep(RunService.Heartbeat:Connect(function()
         local hrp, char = myRoot()
         local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -4026,10 +4084,10 @@ end)()
             return
         end
         local spot = safe[depth]
-        if spot and os.clock() > cooldown and hrp.AssemblyLinearVelocity.Y < -40
+        if spot and os.clock() > cooldown and (PD.realVel or hrp.AssemblyLinearVelocity).Y < -40
             and hrp.Position.Y < spot.Y + levelOff(depth).Y - DROP
             and not Workspace:Raycast(hrp.Position, Vector3.new(0, -400, 0), params) then
-            task.spawn(SCENE == "cloud" and cutscene or faintScene, hrp, char, hum)
+            task.spawn(not PD.cutscene and quickWake or SCENE == "cloud" and cutscene or faintScene, hrp, char, hum)
         end
     end))
 
@@ -4060,7 +4118,6 @@ local function cleanup()
         applyLook()
     end
     removeAllPortals()
-    pcall(function() workspace.FallenPartsDestroyHeight = _G.__PocketFall end)
     portalFolder:Destroy()
     levelRoot:Destroy()
     for _, c in ipairs(conns) do c:Disconnect() end
