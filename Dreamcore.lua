@@ -2723,7 +2723,7 @@ end)
 cutsceneRow.Activated:Connect(function()
     PD.cutscene = not PD.cutscene
     drawToggles()
-    status(PD.cutscene and "cutscene ON" or "cutscene OFF - instant return")
+    status(PD.cutscene and "cutscene ON" or "cutscene OFF - no fall rescue")
 end)
 skeletonEspBtn.Activated:Connect(function()
     skeletonEspEnabled = not skeletonEspEnabled
@@ -2873,9 +2873,9 @@ do
         .. "• if you fall about 40 studs below your last safe spot with nothing under you, you get pulled out of the void\n"
         .. "• safe spot = the last solid ground you stood on, in the real map or in a level\n"
         .. "• cutscene: on = the full dream animation (fog, faint, \"it was just a dream\")\n"
-        .. "• cutscene: off = skips the animation and puts you straight back in front of the nearest portal\n"
-        .. "• both ways you end up in the real map and that portal closes\n"
-        .. "• there is a 3 second cooldown after each rescue\n"
+        .. "• cutscene: off = no rescue at all. you just fall and aren't moved back to your safe spot\n"
+        .. "• on: you end up in the real map and that portal closes\n"
+        .. "• there is a 3 second cooldown after each cutscene\n"
         .. "\n"
         .. head("PLAYERS")
         .. "• [ESP ON/OFF]: skeleton outlines of other players while you're inside the dimension\n"
@@ -4016,65 +4016,11 @@ end))
         return true
     end
 
-    -- cutscene OFF: same outcome as faintScene (wake at the nearest portal, it closes) with no animation
-    local function quickWake(hrp, char, hum)
-        running, abort, busy = true, false, true
-        local cam = Workspace.CurrentCamera
-        local ok, err = pcall(function()
-            local from = depth
-            local near = safe[from] or safe[0]
-            if not near then return end
-            hrp.AssemblyLinearVelocity = Vector3.zero
-            if depth ~= 0 then
-                depth = 0
-                showLevel()
-                applyLook()
-                clearAllGhosts()
-                placeAll()
-                refreshAll()
-                refreshButtons()
-                setTitle()
-                lastSafe = nil
-            end
-            if from ~= 0 then near = safe[0] or near end
-            local door, bestD
-            for _, P in ipairs(level0List()) do
-                local d = (P.home - near).Magnitude
-                if P.part and (not bestD or d < bestD) then door, bestD = P, d end
-            end
-            local stand, facing = near, hrp.CFrame.LookVector * Vector3.new(1, 0, 1)
-            facing = facing.Magnitude > 0.1 and facing.Unit or Vector3.new(0, 0, -1)
-            if door then
-                facing = -door.part.CFrame.LookVector
-                stand = door.part.Position - facing * 8
-                local rp = RaycastParams.new()
-                rp.FilterType = Enum.RaycastFilterType.Exclude
-                rp.FilterDescendantsInstances = { char, portalFolder }
-                rp.RespectCanCollide = true
-                local hit = Workspace:Raycast(stand + Vector3.new(0, 4, 0), Vector3.new(0, -40, 0), rp)
-                if hit then stand = Vector3.new(stand.X, hit.Position.Y + hum.HipHeight + hrp.Size.Y / 2, stand.Z) end
-            end
-            pcall(function() lp:RequestStreamAroundAsync(stand, 5) end)
-            hrp.CFrame = CFrame.lookAt(stand, stand + facing)
-            hrp.AssemblyLinearVelocity = Vector3.zero
-            if cam then cam.CFrame = CFrame.lookAt(stand - facing * 9 + Vector3.new(0, 3.5, 0), stand + facing * 6) end
-            if door and door.part and not building then
-                pcall(startUnload, door)
-                pcall(destroyPortal, door)
-                scanCache = nil
-            end
-        end)
-        lastPocketPos = nil
-        lastToggle, lastRestoreAt = os.clock(), os.clock()
-        cooldown = os.clock() + 3
-        busy, running = false, false
-        if not ok then warn("cutscene skip: " .. tostring(err)) end
-    end
-
     keep(RunService.Heartbeat:Connect(function()
         local hrp, char = myRoot()
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hrp or not hum or hum.Health <= 0 or running or busy or respawning or unloadingAll then return end
+        if not PD.cutscene then return end   -- cutscene off: no fall rescue, no teleport back
         local params = RaycastParams.new()
         params.FilterType = Enum.RaycastFilterType.Exclude
         params.FilterDescendantsInstances = { char, portalFolder }
@@ -4087,7 +4033,7 @@ end))
         if spot and os.clock() > cooldown and (PD.realVel or hrp.AssemblyLinearVelocity).Y < -40
             and hrp.Position.Y < spot.Y + levelOff(depth).Y - DROP
             and not Workspace:Raycast(hrp.Position, Vector3.new(0, -400, 0), params) then
-            task.spawn(not PD.cutscene and quickWake or SCENE == "cloud" and cutscene or faintScene, hrp, char, hum)
+            task.spawn(SCENE == "cloud" and cutscene or faintScene, hrp, char, hum)
         end
     end))
 
